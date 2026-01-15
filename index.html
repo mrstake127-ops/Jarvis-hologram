@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Jarvis Touchless AI</title>
+
+<style>
+body{
+  margin:0;
+  background:black;
+  overflow:hidden;
+  font-family:Arial, sans-serif;
+}
+
+/* Cursor */
+#cursor{
+  width:18px;
+  height:18px;
+  background:cyan;
+  border-radius:50%;
+  position:fixed;
+  pointer-events:none;
+  box-shadow:0 0 15px cyan;
+}
+
+/* UI Panel */
+#panel{
+  position:fixed;
+  top:20px;
+  left:50%;
+  transform:translateX(-50%);
+  padding:15px;
+  backdrop-filter: blur(15px);
+  background:rgba(0,255,255,0.08);
+  border:1px solid rgba(0,255,255,0.4);
+  box-shadow:0 0 30px cyan;
+  border-radius:12px;
+}
+
+input{
+  padding:10px;
+  font-size:16px;
+  width:260px;
+}
+button{
+  padding:10px 15px;
+  font-size:16px;
+  background:black;
+  color:cyan;
+  border:1px solid cyan;
+}
+
+#result{
+  margin-top:10px;
+  color:#9ff;
+}
+</style>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"></script>
+</head>
+
+<body>
+
+<div id="panel">
+  <input id="search" placeholder="Search with voice or gesture">
+  <button id="btn">Search</button>
+  <div id="result"></div>
+</div>
+
+<video id="video" autoplay style="display:none"></video>
+<div id="cursor"></div>
+
+<script>
+// ---------------- THREE.JS HOLOGRAM ----------------
+const scene = new THREE.Scene();
+const cam3 = new THREE.PerspectiveCamera(75,innerWidth/innerHeight,0.1,1000);
+const renderer = new THREE.WebGLRenderer({alpha:true});
+renderer.setSize(innerWidth,innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const geometry = new THREE.TorusKnotGeometry(0.7,0.25,100,16);
+const material = new THREE.MeshBasicMaterial({
+  color:0x00ffff,
+  wireframe:true
+});
+const hologram = new THREE.Mesh(geometry,material);
+scene.add(hologram);
+cam3.position.z = 3;
+
+let rotationSpeed = 0.01;
+
+function animate(){
+  hologram.rotation.x += rotationSpeed;
+  hologram.rotation.y += rotationSpeed;
+  renderer.render(scene,cam3);
+  requestAnimationFrame(animate);
+}
+animate();
+
+// ---------------- HAND TRACKING ----------------
+const cursor = document.getElementById("cursor");
+const video = document.getElementById("video");
+
+let smoothX=0, smoothY=0;
+const smoothFactor=0.2;
+let canClick=true;
+
+function dist(a,b){
+  return Math.hypot(a.x-b.x,a.y-b.y);
+}
+
+function onResults(res){
+  if(res.multiHandLandmarks){
+    const lm = res.multiHandLandmarks[0];
+    const index = lm[8];
+    const thumb = lm[4];
+
+    let x = index.x * innerWidth;
+    let y = index.y * innerHeight;
+
+    smoothX += (x - smoothX)*smoothFactor;
+    smoothY += (y - smoothY)*smoothFactor;
+
+    cursor.style.left = smoothX+"px";
+    cursor.style.top  = smoothY+"px";
+
+    if(dist(index,thumb)<0.05 && canClick){
+      canClick=false;
+      document.getElementById("btn").click();
+      setTimeout(()=>canClick=true,700);
+    }
+  }
+}
+
+const hands = new Hands({
+  locateFile:f=>https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}
+});
+
+hands.setOptions({
+  maxNumHands:1,
+  minDetectionConfidence:0.7,
+  minTrackingConfidence:0.7
+});
+hands.onResults(onResults);
+
+const camera = new Camera(video,{
+  onFrame:async()=>{ await hands.send({image:video}); }
+});
+camera.start();
+
+// ---------------- VOICE (JARVIS) ----------------
+const SpeechRecognition =
+  window.SpeechRecognition || window.webkitSpeechRecognition;
+const recognition = new SpeechRecognition();
+recognition.continuous = true;
+recognition.lang = "en-US";
+
+function speak(text){
+  const msg = new SpeechSynthesisUtterance(text);
+  msg.rate = 0.9;
+  speechSynthesis.speak(msg);
+}
+
+recognition.onresult = (e)=>{
+  const cmd = e.results[e.results.length-1][0].transcript.toLowerCase();
+
+  if(cmd.includes("jarvis")){speak("Yes sir");
+  }
+  if(cmd.includes("search")){
+    const q = cmd.replace("jarvis","").replace("search","");
+    document.getElementById("search").value = q;
+    document.getElementById("btn").click();
+    speak("Searching " + q);
+  }
+  if(cmd.includes("rotate")){
+    rotationSpeed = 0.05;
+    speak("Rotating hologram");
+  }
+};
+
+recognition.start();
+
+// ---------------- SEARCH ----------------
+document.getElementById("btn").onclick=()=>{
+  const q = document.getElementById("search").value;
+  hologram.scale.set(1.6,1.6,1.6);
+  setTimeout(()=>hologram.scale.set(1,1,1),400);
+  document.getElementById("result").innerText =
+    "You searched: " + q;
+};
+</script>
+
+</body>
+</html>
